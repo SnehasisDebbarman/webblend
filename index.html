@@ -8,16 +8,16 @@
   <div class="project"><input id="project-name" aria-label="Project name" maxlength="120" value="Untitled scene"/><span id="save-status" role="status">Ready</span></div>
   <div class="header-actions">
     <button id="undo" title="Undo (Ctrl/⌘+Z)" aria-label="Undo">↶</button><button id="redo" title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo">↷</button>
-    <button id="new">New</button><button id="open">Open</button><button id="save">Save project</button><button id="export" class="accent">Export GLB</button><input id="file" type="file" accept=".json,application/json" hidden/>
+    <button id="new">New</button><button id="open">Open project</button><button id="import-glb" title="Import a static, self-contained GLB model">Import GLB</button><button id="save">Save project</button><button id="export" class="accent">Export GLB</button><input id="file" type="file" accept=".json,application/json" hidden/><input id="glb-file" type="file" accept=".glb,model/gltf-binary" hidden/>
   </div>
 </header>
 <main class="workspace">
   <aside class="leftpanel">
-    <div class="panel-heading"><span>CREATE</span><span>+</span></div>
+    <div class="panel-heading"><span>CREATE</span></div>
     <div class="primitive-grid" id="primitives"></div>
     <div class="panel-heading scene-heading"><span>SCENE OBJECTS</span><span id="object-count">0</span></div>
-    <div id="objects" class="objects" aria-label="Scene objects"></div>
-    <div class="left-bottom"><button id="duplicate">Duplicate</button><button id="delete">Delete</button></div>
+    <div class="scene-search"><input id="object-search" type="search" placeholder="Find an object…" aria-label="Search scene objects"/></div><div id="objects" class="objects" aria-label="Scene objects"></div>
+    <div class="scene-actions"><button id="isolate">Isolate</button><button id="show-all">Show all</button></div><div class="left-bottom"><button id="duplicate">Duplicate</button><button id="delete">Delete</button></div>
   </aside>
   <section class="stage" aria-label="3D workspace">
     <div class="stage-toolbar">
@@ -26,10 +26,10 @@
         <button data-mode="rotate" title="Rotate (R)">Rotate <kbd>R</kbd></button>
         <button data-mode="scale" title="Scale (S)">Scale <kbd>S</kbd></button>
       </div>
-      <div class="tool-group"><button id="snap" aria-pressed="false">Snap</button><button id="grid" aria-pressed="true">Grid</button><button id="frame" title="Frame selection (F)">Frame</button></div>
+      <div class="tool-group"><button id="space" aria-pressed="false" title="Toggle local/world transform axes">World</button><button id="snap" aria-pressed="false">Snap</button><button id="grid" aria-pressed="true">Grid</button><button id="frame" title="Frame selection (F)">Frame</button></div>
     </div>
-    <div id="viewport" tabindex="0" aria-label="Interactive 3D viewport">
-      <div class="view-label"><span class="live-dot"></span>Perspective <span class="view-divider">/</span> Solid</div>
+    <div class="view-controls"><label>View <select id="view-select" aria-label="Camera view"><option value="perspective">Perspective</option><option value="front">Front</option><option value="back">Back</option><option value="left">Left</option><option value="right">Right</option><option value="top">Top</option><option value="bottom">Bottom</option></select></label><button id="wireframe" aria-pressed="false">Wireframe</button><button id="frame-all">Frame all</button></div><div id="viewport" tabindex="0" aria-label="Interactive 3D viewport">
+      <div class="view-label"><span class="live-dot"></span><span id="view-label">Perspective</span><span class="view-divider">/</span><span id="shade-label">Solid</span></div>
       <div id="error" hidden role="alert"></div>
       <div class="view-hints">Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Right drag to pan</div>
     </div>
@@ -40,7 +40,7 @@
     <div id="empty-inspector">Select an object to edit its properties.</div>
     <div id="properties" hidden>
       <div class="object-title"><div id="selected-icon" class="object-symbol">◇</div><div><span id="selected-kind" class="eyebrow">MESH</span><input id="obj-name" aria-label="Object name" maxlength="80"/></div></div>
-      <div class="section"><div class="section-heading">Transform</div><div id="transform-fields"></div></div>
+      <div class="section"><div class="section-heading">Transform</div><div id="transform-fields"></div><button id="reset-transform" class="full-width">Reset transform</button><div class="field-label">World bounds (m)</div><div id="dimensions" class="dimensions">—</div></div>
       <div class="section"><div class="section-heading">Material</div>
         <label class="material-row">Base color <input id="color" type="color" aria-label="Base color"/></label>
         <label class="range-label">Roughness <output id="roughness-value"></output></label><input id="roughness" type="range" min="0" max="1" step="0.05" aria-label="Roughness"/>
@@ -48,7 +48,7 @@
         <label class="material-row">Visible <input type="checkbox" id="visible"/></label>
       </div>
     </div>
-    <div class="inspector-footer"><span class="eyebrow">SHORTCUTS</span><div>Move <kbd>G</kbd> Rotate <kbd>R</kbd> Scale <kbd>S</kbd></div><div>Frame <kbd>F</kbd> Delete <kbd>Del</kbd></div></div>
+    <div class="inspector-footer"><span class="eyebrow">SHORTCUTS</span><div>Move <kbd>G</kbd> Rotate <kbd>R</kbd> Scale <kbd>S</kbd></div><div>Frame <kbd>F</kbd> Hide <kbd>H</kbd> Delete <kbd>Del</kbd></div><div>Views <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></div></div>
   </aside>
 </main>
 <div id="toast" role="status" hidden></div>

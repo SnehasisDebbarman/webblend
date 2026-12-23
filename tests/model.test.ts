@@ -28,7 +28,7 @@ test('no-op commits do not create history and snapshots cannot mutate state',()=
 test('malformed projects cannot replace valid state',()=>{
   const h=new SceneHistory(starter());
   for(const bad of [
-    {...starter(),version:2},
+    {...starter(),version:999},
     {...starter(),objects:[null]},
     {...starter(),objects:[...starter().objects,starter().objects[0]]},
     {...starter(),objects:[{...createObject('cube'),scale:[0,1,1]}]},
@@ -47,4 +47,30 @@ test('storage round trip is lossless and corruption reports a warning',()=>{
 test('storage errors are surfaced and inaccessible storage has fallback',()=>{
   assert.throws(()=>save({setItem(){throw Error('quota');}},starter()));
   assert.ok(restore({getItem(){throw Error('disabled');}}).warning);
+});
+
+import {createMeshAsset,blank} from '../src/model.ts';
+function meshFixture(){
+  const a=createMeshAsset(new Float32Array([0,0,0,1,0,0,0,1,0]),new Float32Array([0,0,1,0,0,1,0,0,1]),new Uint32Array([0,1,2]));
+  const o=createObject('mesh','mesh-1');o.assetId='asset-1';
+  return {...blank(),objects:[o],assets:{'asset-1':a}};
+}
+test('v1 scenes migrate losslessly to v2',()=>{
+  const scene=starter();const legacy={version:1,name:scene.name,objects:scene.objects};
+  assert.deepEqual(validateProject(legacy),scene);
+});
+test('imported mesh assets persist, share immutable data across edits and prune when deleted',()=>{
+  const p=meshFixture(),h=new SceneHistory(p);
+  const a=h.project.assets['asset-1'];assert.ok(Object.isFrozen(a));
+  h.update('mesh-1',{color:'#112233'});assert.equal(h.project.assets['asset-1'],a);
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(h.project))),h.project);
+  assert.ok(h.commit(blank()));assert.deepEqual(h.project.assets,{});h.undo();assert.equal(h.project.assets['asset-1'],a);
+});
+test('missing or corrupted mesh assets are rejected without changing history',()=>{
+  const p=meshFixture(),h=new SceneHistory(p);
+  assert.throws(()=>h.commit({...p,assets:{}}),/Missing mesh/);
+  const asset=p.assets['asset-1'];
+  assert.throws(()=>h.commit({...p,assets:{'asset-1':{...asset,position:'not a mesh'}}}),/Invalid mesh/);
+  assert.throws(()=>createMeshAsset(new Float32Array([0,0,0,1,0,0,0,1,0]),new Float32Array([0,0,1,0,0,1,0,0,1]),new Uint32Array([0,1,9])),/geometry/);
+  assert.deepEqual(h.project,p);
 });

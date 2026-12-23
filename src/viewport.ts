@@ -1,29 +1,41 @@
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
-import type {Kind, Project, SceneObject, Vec3} from './model.ts';
+import {exportSceneGLB} from './export-glb.ts';
+import {decodeBytes,type Primitive,type MeshAsset,type Project,type SceneObject,type Vec3} from './model.ts';
 
 export type Mode = 'translate'|'rotate'|'scale';
+export type CameraView='perspective'|'front'|'back'|'left'|'right'|'top'|'bottom';
 type Options={onSelect:(id:string|null)=>void;onTransform:(id:string,patch:Pick<SceneObject,'position'|'rotation'|'scale'>)=>void;onStats:(text:string)=>void;onError:(message:string)=>void};
 const deg=(v:number)=>THREE.MathUtils.radToDeg(v);
 const rad=(v:number)=>THREE.MathUtils.degToRad(v);
 const limit=(v:number,min:number,max:number)=>Math.min(max,Math.max(min,v));
-const geometryFactories:Record<Kind,()=>THREE.BufferGeometry>={
+const geometryFactories:Record<Primitive,()=>THREE.BufferGeometry>={
   cube:()=>new THREE.BoxGeometry(1,1,1),
   sphere:()=>new THREE.SphereGeometry(.5,32,20),
   cylinder:()=>new THREE.CylinderGeometry(.5,.5,1,32),
   cone:()=>new THREE.ConeGeometry(.5,1,32),
   plane:()=>{const g=new THREE.PlaneGeometry(1,1);g.rotateX(-Math.PI/2);return g;},
-  torus:()=>new THREE.TorusGeometry(.38,.12,12,40)
+  torus:()=>new THREE.TorusGeometry(.38,.12,12,40),
+  capsule:()=>new THREE.CapsuleGeometry(.3,.6,8,16),
+  icosahedron:()=>new THREE.IcosahedronGeometry(.5,0),
+  octahedron:()=>new THREE.OctahedronGeometry(.5,0),
+  circle:()=>{const g=new THREE.CircleGeometry(.5,32);g.rotateX(-Math.PI/2);return g;}
 };
 export class Viewport {
   private renderer:THREE.WebGLRenderer;
   private scene=new THREE.Scene();
-  private camera=new THREE.PerspectiveCamera(43,1,.05,4000);
+  private perspective=new THREE.PerspectiveCamera(43,1,.05,4000);
+  private orthographic=new THREE.OrthographicCamera(-5,5,5,-5,.01,4000);
+  private camera:THREE.PerspectiveCamera|THREE.OrthographicCamera=this.perspective;
+  private view:CameraView="perspective";
+  private halfHeight=5;
+  private wireframe=false;
   private orbit:OrbitControls;
   private gizmo:TransformControls;
   private meshes=new Map<string,THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>>();
-  private geometries=new Map<Kind,THREE.BufferGeometry>();
+  private geometries=new Map<Primitive,THREE.BufferGeometry>();
+  private imported=new Map<string,{asset:MeshAsset;geometry:THREE.BufferGeometry}>();
   private parent=new THREE.Group();
   private grid=new THREE.GridHelper(40,40,0x637d80,0x35474c);
   private axes=new THREE.AxesHelper(2);
@@ -49,7 +61,7 @@ export class Viewport {
     this.orbit=new OrbitControls(this.camera,this.renderer.domElement);
     this.orbit.target.set(0,.5,0);
     this.orbit.enableDamping=false;
-    this.orbit.minDistance=.2;this.orbit.maxDistance=1500;
+    this.orbit.minDistance=.2;this.orbit.maxDistance=1500;this.orbit.minZoom=.01;this.orbit.maxZoom=100;
     this.orbit.update();
     this.orbit.addEventListener('change',this.invalidate);
     this.gizmo=new TransformControls(this.camera,this.renderer.domElement);
@@ -79,27 +91,48 @@ export class Viewport {
     this.observer=new ResizeObserver(()=>this.resize());this.observer.observe(this.host);
     this.resize();
   }
-  private resize(){const {clientWidth:w,clientHeight:h}=this.host;if(w<1||h<1)return;this.renderer.setSize(w,h,false);this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.invalidate();}
+  private resize(){const {clientWidth:w,clientHeight:h}=this.host;if(w<1||h<1)return;this.renderer.setSize(w,h,false);this.perspective.aspect=w/h;this.perspective.updateProjectionMatrix();this.updateOrtho();this.invalidate();}
   private invalidate=()=>{if(this.frameId||this.lost)return;this.frameId=requestAnimationFrame(()=>{this.frameId=0;if(this.lost)return;this.renderer.render(this.scene,this.camera);const info=this.renderer.info.render;this.options.onStats(`${info.triangles.toLocaleString()} tris · ${info.calls} draw calls`);});};
-  private geometry(kind:Kind){let g=this.geometries.get(kind);if(!g){g=geometryFactories[kind]();this.geometries.set(kind,g);}return g;}
+  private updateOrtho(){const aspect=Math.max(this.host.clientWidth,1)/Math.max(this.host.clientHeight,1);this.orthographic.top=this.halfHeight;this.orthographic.bottom=-this.halfHeight;this.orthographic.left=-this.halfHeight*aspect;this.orthographic.right=this.halfHeight*aspect;this.orthographic.updateProjectionMatrix();}
+  private geometry(obj:SceneObject,project:Project){
+    if(obj.kind==='mesh'){
+      const id=obj.assetId!,asset=project.assets[id];let entry=this.imported.get(id);
+      if(!entry||entry.asset!==asset){entry?.geometry.dispose();const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(decodeBytes(asset.position,asset.vertexCount*12)),3));g.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(decodeBytes(asset.normal,asset.vertexCount*12)),3));g.setIndex(new THREE.BufferAttribute(new Uint32Array(decodeBytes(asset.index,asset.indexCount*4)),1));g.computeBoundingBox();g.computeBoundingSphere();entry={asset,geometry:g};this.imported.set(id,entry);}
+      return entry.geometry;
+    }
+    let g=this.geometries.get(obj.kind);if(!g){g=geometryFactories[obj.kind]();this.geometries.set(obj.kind,g);}return g;
+  }
   private pick(e:PointerEvent){const start=this.start;this.start=null;if(e.button!==0||!start||this.dragging||this.gestureUsedGizmo||Math.hypot(e.clientX-start.x,e.clientY-start.y)>5)return;const rect=this.renderer.domElement.getBoundingClientRect();this.pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);this.raycaster.setFromCamera(this.pointer,this.camera);const meshes=[...this.meshes.values()].filter(m=>m.visible);const hit=this.raycaster.intersectObjects(meshes,false)[0];this.options.onSelect(hit?String(hit.object.userData.id):null);}
   sync(project:Project){
     const ids=new Set(project.objects.map(o=>o.id));
     for(const [id,mesh] of this.meshes)if(!ids.has(id)){if(this.selected===id)this.gizmo.detach();this.parent.remove(mesh);mesh.material.dispose();this.meshes.delete(id);}
     for(const obj of project.objects){
-      let mesh=this.meshes.get(obj.id);
-      if(!mesh){mesh=new THREE.Mesh(this.geometry(obj.kind),new THREE.MeshStandardMaterial({side:THREE.DoubleSide}));mesh.userData.id=obj.id;this.parent.add(mesh);this.meshes.set(obj.id,mesh);}
-      if(mesh.geometry!==this.geometry(obj.kind))mesh.geometry=this.geometry(obj.kind);
+      let mesh=this.meshes.get(obj.id);const geometry=this.geometry(obj,project);
+      if(!mesh){mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({side:THREE.DoubleSide,wireframe:this.wireframe}));mesh.userData.id=obj.id;this.parent.add(mesh);this.meshes.set(obj.id,mesh);}
+      if(mesh.geometry!==geometry)mesh.geometry=geometry;
       mesh.name=obj.name;mesh.visible=obj.visible;
       mesh.position.fromArray(obj.position);mesh.rotation.set(...obj.rotation.map(rad) as Vec3);mesh.scale.fromArray(obj.scale);
       mesh.material.color.set(obj.color);mesh.material.roughness=obj.roughness;mesh.material.metalness=obj.metalness;
     }
+    for(const [id,entry] of this.imported)if(!Object.hasOwn(project.assets,id)){entry.geometry.dispose();this.imported.delete(id);}
     this.select(this.selected);this.invalidate();
   }
   select(id:string|null){this.selected=id;const selected=id?this.meshes.get(id):undefined;if(selected?.visible){if(this.gizmo.object!==selected)this.gizmo.attach(selected);}else this.gizmo.detach();this.invalidate();}
   mode(mode:Mode){this.gizmo.setMode(mode);this.invalidate();}
   snap(enabled:boolean){this.gizmo.setTranslationSnap(enabled?.25:null);this.gizmo.setRotationSnap(enabled?Math.PI/12:null);this.gizmo.setScaleSnap(enabled?.1:null);this.invalidate();}
   showGrid(enabled:boolean){this.grid.visible=enabled;this.axes.visible=enabled;this.invalidate();}
-  frame(id:string|null){const mesh=id?this.meshes.get(id):undefined;const box=new THREE.Box3();if(mesh?.visible)box.setFromObject(mesh);else for(const m of this.meshes.values())if(m.visible)box.expandByObject(m);if(box.isEmpty()){box.expandByPoint(new THREE.Vector3(-1,0,-1));box.expandByPoint(new THREE.Vector3(1,1,1));}const center=box.getCenter(new THREE.Vector3());const radius=Math.max(box.getSize(new THREE.Vector3()).length()*.5,.2);const direction=this.camera.position.clone().sub(this.orbit.target).normalize();if(direction.lengthSq()<.001)direction.set(1,1,1).normalize();const fov=THREE.MathUtils.degToRad(this.camera.fov);const limitingFov=Math.min(fov,2*Math.atan(Math.tan(fov/2)*this.camera.aspect));const distance=Math.min(1500,radius/Math.sin(limitingFov/2)*1.2);this.orbit.target.copy(center);this.camera.position.copy(center).addScaledVector(direction,distance);this.orbit.update();this.invalidate();}
-  async exportGLB():Promise<ArrayBuffer>{const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');const result=await new GLTFExporter().parseAsync(this.parent,{binary:true,onlyVisible:true});if(!(result instanceof ArrayBuffer))throw Error('Invalid export.');return result;}
+  setWireframe(enabled:boolean){this.wireframe=enabled;for(const mesh of this.meshes.values())mesh.material.wireframe=enabled;this.invalidate();}
+  setSpace(local:boolean){this.gizmo.setSpace(local?'local':'world');this.invalidate();}
+  dimensions(id:string):Vec3|null{const mesh=this.meshes.get(id);if(!mesh)return null;mesh.updateMatrixWorld(true);return new THREE.Box3().setFromObject(mesh).getSize(new THREE.Vector3()).toArray() as Vec3;}
+  setView(view:CameraView,id:string|null){
+    if(this.dragging)return false;
+    this.view=view;
+    this.camera=view==='perspective'?this.perspective:this.orthographic;
+    this.orbit.object=this.camera;this.gizmo.camera=this.camera;this.orbit.enableRotate=view==='perspective';
+    const dirs:Record<CameraView,Vec3>={perspective:[5.6,4.3,7.2],front:[0,0,1],back:[0,0,-1],left:[-1,0,0],right:[1,0,0],top:[0,1,.0001],bottom:[0,-1,.0001]};
+    this.camera.position.copy(this.orbit.target).add(new THREE.Vector3(...dirs[view]).normalize().multiplyScalar(8));
+    this.frame(id);return true;
+  }
+  frame(id:string|null){const mesh=id?this.meshes.get(id):undefined;const box=new THREE.Box3();if(mesh?.visible)box.setFromObject(mesh);else for(const m of this.meshes.values())if(m.visible)box.expandByObject(m);if(box.isEmpty()){box.expandByPoint(new THREE.Vector3(-1,0,-1));box.expandByPoint(new THREE.Vector3(1,1,1));}const center=box.getCenter(new THREE.Vector3());const radius=Math.max(box.getSize(new THREE.Vector3()).length()*.5,.2);const direction=this.camera.position.clone().sub(this.orbit.target).normalize();if(direction.lengthSq()<.001)direction.set(1,1,1).normalize();const aspect=Math.max(this.host.clientWidth,1)/Math.max(this.host.clientHeight,1);let distance:number;if(this.camera instanceof THREE.PerspectiveCamera){const fov=THREE.MathUtils.degToRad(this.perspective.fov);const limitingFov=Math.min(fov,2*Math.atan(Math.tan(fov/2)*aspect));distance=Math.min(1500,radius/Math.sin(limitingFov/2)*1.2);}else{this.halfHeight=radius*1.15/Math.min(1,aspect);this.orthographic.zoom=1;this.updateOrtho();distance=Math.min(1500,Math.max(4,radius*2));}this.orbit.target.copy(center);this.camera.position.copy(center).addScaledVector(direction,distance);this.orbit.update();this.invalidate();}
+  exportGLB():Promise<ArrayBuffer>{return exportSceneGLB(this.meshes.values());}
 }
