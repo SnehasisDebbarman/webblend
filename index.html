@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="description" content="WebBlend Studio — fast, local-first 3D modeling."/><meta name="theme-color" content="#111718"/><title>WebBlend Studio</title></head>
+<body>
+<div id="app">
+<header class="topbar">
+  <div class="brand"><span class="mark">W</span><div>WebBlend<span class="subbrand">STUDIO</span></div></div>
+  <div class="project"><input id="project-name" aria-label="Project name" maxlength="120" value="Untitled scene"/><span id="save-status" role="status">Ready</span></div>
+  <div class="header-actions">
+    <button id="undo" title="Undo (Ctrl/⌘+Z)" aria-label="Undo">↶</button><button id="redo" title="Redo (Ctrl/⌘+Shift+Z)" aria-label="Redo">↷</button>
+    <button id="new">New</button><button id="open">Open</button><button id="save">Save project</button><button id="export" class="accent">Export GLB</button><input id="file" type="file" accept=".json,application/json" hidden/>
+  </div>
+</header>
+<main class="workspace">
+  <aside class="leftpanel">
+    <div class="panel-heading"><span>CREATE</span><span>+</span></div>
+    <div class="primitive-grid" id="primitives"></div>
+    <div class="panel-heading scene-heading"><span>SCENE OBJECTS</span><span id="object-count">0</span></div>
+    <div id="objects" class="objects" aria-label="Scene objects"></div>
+    <div class="left-bottom"><button id="duplicate">Duplicate</button><button id="delete">Delete</button></div>
+  </aside>
+  <section class="stage" aria-label="3D workspace">
+    <div class="stage-toolbar">
+      <div class="tool-group" aria-label="Transform mode">
+        <button class="active" data-mode="translate" title="Move (G)">Move <kbd>G</kbd></button>
+        <button data-mode="rotate" title="Rotate (R)">Rotate <kbd>R</kbd></button>
+        <button data-mode="scale" title="Scale (S)">Scale <kbd>S</kbd></button>
+      </div>
+      <div class="tool-group"><button id="snap" aria-pressed="false">Snap</button><button id="grid" aria-pressed="true">Grid</button><button id="frame" title="Frame selection (F)">Frame</button></div>
+    </div>
+    <div id="viewport" tabindex="0" aria-label="Interactive 3D viewport">
+      <div class="view-label"><span class="live-dot"></span>Perspective <span class="view-divider">/</span> Solid</div>
+      <div id="error" hidden role="alert"></div>
+      <div class="view-hints">Drag to orbit <span>·</span> Scroll to zoom <span>·</span> Right drag to pan</div>
+    </div>
+    <footer class="statusbar"><span id="selection">No selection</span><span id="stats">Initializing renderer…</span><span class="status-end">LOCAL WORKSPACE</span></footer>
+  </section>
+  <aside class="inspector">
+    <div class="panel-heading"><span>INSPECTOR</span></div>
+    <div id="empty-inspector">Select an object to edit its properties.</div>
+    <div id="properties" hidden>
+      <div class="object-title"><div id="selected-icon" class="object-symbol">◇</div><div><span id="selected-kind" class="eyebrow">MESH</span><input id="obj-name" aria-label="Object name" maxlength="80"/></div></div>
+      <div class="section"><div class="section-heading">Transform</div><div id="transform-fields"></div></div>
+      <div class="section"><div class="section-heading">Material</div>
+        <label class="material-row">Base color <input id="color" type="color" aria-label="Base color"/></label>
+        <label class="range-label">Roughness <output id="roughness-value"></output></label><input id="roughness" type="range" min="0" max="1" step="0.05" aria-label="Roughness"/>
+        <label class="range-label">Metalness <output id="metalness-value"></output></label><input id="metalness" type="range" min="0" max="1" step="0.05" aria-label="Metalness"/>
+        <label class="material-row">Visible <input type="checkbox" id="visible"/></label>
+      </div>
+    </div>
+    <div class="inspector-footer"><span class="eyebrow">SHORTCUTS</span><div>Move <kbd>G</kbd> Rotate <kbd>R</kbd> Scale <kbd>S</kbd></div><div>Frame <kbd>F</kbd> Delete <kbd>Del</kbd></div></div>
+  </aside>
+</main>
+<div id="toast" role="status" hidden></div>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

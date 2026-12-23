@@ -1,0 +1,23 @@
+{
+  "name": "webblend-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "check": "npm run typecheck && npm test && npm run build && npm run check:bundle",
+    "check:bundle": "node scripts/check-bundle.mjs"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "@types/three": "0.180.0",
+    "typescript": "5.9.3",
+    "vite": "7.1.7"
+  }
+}
